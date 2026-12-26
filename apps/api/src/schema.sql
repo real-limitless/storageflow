@@ -331,3 +331,57 @@ CREATE INDEX nodes_name_idx ON nodes (tenant_id, name);
 CREATE INDEX activity_project_idx ON activity (project_id, created_at);
 CREATE INDEX tickets_visitor_idx ON tickets (visitor_hash, created_at);
 CREATE INDEX grants_portal_idx ON grants (portal_id);
+
+-- Plane operator resources. Cabinet tenants stay the team.
+CREATE TABLE plane_tenants (
+  tenant_id uuid PRIMARY KEY REFERENCES tenants(id) ON DELETE CASCADE,
+  slug text NOT NULL UNIQUE,
+  status text NOT NULL,
+  gateway_port integer,
+  gateway_endpoint text,
+  default_bucket text,
+  access_key text,
+  secret_cipher text,
+  last_error text,
+  created_at timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL,
+  CONSTRAINT plane_tenants_status_check CHECK (status IN ('pending', 'ready', 'error'))
+);
+
+CREATE TABLE plane_buckets (
+  id uuid PRIMARY KEY,
+  tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  name text NOT NULL,
+  status text NOT NULL,
+  last_error text,
+  created_at timestamptz NOT NULL,
+  UNIQUE (tenant_id, name),
+  CONSTRAINT plane_buckets_status_check CHECK (status IN ('pending', 'ready', 'error'))
+);
+
+CREATE TABLE plane_sftp_users (
+  id uuid PRIMARY KEY,
+  tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  username text NOT NULL UNIQUE,
+  bucket text NOT NULL,
+  status text NOT NULL,
+  password_cipher text,
+  last_error text,
+  created_at timestamptz NOT NULL,
+  CONSTRAINT plane_sftp_users_status_check CHECK (status IN ('pending', 'ready', 'error'))
+);
+
+CREATE TABLE plane_mounts (
+  id uuid PRIMARY KEY,
+  tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  bucket text NOT NULL,
+  name text NOT NULL,
+  status text NOT NULL,
+  last_error text,
+  created_at timestamptz NOT NULL,
+  CONSTRAINT plane_mounts_status_check CHECK (status IN ('pending', 'ready', 'unavailable', 'error'))
+);
+
+CREATE INDEX plane_buckets_tenant_idx ON plane_buckets (tenant_id);
+CREATE INDEX plane_sftp_users_tenant_idx ON plane_sftp_users (tenant_id);
+CREATE INDEX plane_mounts_tenant_idx ON plane_mounts (tenant_id);

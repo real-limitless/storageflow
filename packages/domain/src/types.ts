@@ -247,7 +247,68 @@ export interface Me {
   hostedQuotaBytes: number;
   linkedUsageBytes: number;
   canSetPlan: boolean;
+  planeOperator: boolean;
   transferSettings: TransferSettings | null;
+}
+
+export const PLANE_STATUSES = ["pending", "ready", "unavailable", "error"] as const;
+export type PlaneStatus = (typeof PLANE_STATUSES)[number];
+
+export interface PlaneTenant {
+  tenantId: string;
+  slug: string;
+  name: string;
+  status: PlaneStatus;
+  gatewayEndpoint: string | null;
+  defaultBucket: string | null;
+  accessKey: string | null;
+  lastError: string | null;
+  createdAt: string;
+}
+
+export interface IssuedPlaneTenant extends PlaneTenant {
+  secretKey: string;
+}
+
+export interface PlaneBucket {
+  id: string;
+  tenantId: string;
+  name: string;
+  status: PlaneStatus;
+  lastError: string | null;
+  createdAt: string;
+}
+
+export interface PlaneSftpUser {
+  id: string;
+  tenantId: string;
+  username: string;
+  bucket: string;
+  status: PlaneStatus;
+  lastError: string | null;
+  createdAt: string;
+}
+
+export interface IssuedPlaneSftpUser extends PlaneSftpUser {
+  password: string;
+}
+
+export interface PlaneMount {
+  id: string;
+  tenantId: string;
+  bucket: string;
+  name: string;
+  status: PlaneStatus;
+  lastError: string | null;
+  createdAt: string;
+}
+
+export interface PlaneStatusView {
+  tenants: number;
+  buckets: number;
+  sftpUsers: number;
+  mounts: number;
+  pending: number;
 }
 
 export interface SearchHit {

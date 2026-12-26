@@ -39,6 +39,7 @@ import {
   type Deps,
   type MemberActor,
 } from "./access.js";
+import { hostedBindingForTenant } from "./plane.js";
 import { indexUploadedFile } from "./semantic.js";
 import { isVersionListingName, snapshotFileVersion } from "./versions.js";
 
@@ -89,23 +90,15 @@ async function presentDrawers(deps: Deps, rows: Row[]): Promise<Drawer[]> {
   return drawers;
 }
 
-function hostedBinding(deps: Deps, prefix: string): ObjectBinding {
-  const hosted = deps.config.hosted;
-  return {
-    kind: "hosted",
-    endpoint: hosted.endpoint,
-    region: hosted.region,
-    bucket: hosted.bucket,
-    prefix,
-    forcePathStyle: hosted.forcePathStyle,
-    accessKeyId: hosted.accessKeyId,
-    secretAccessKey: hosted.secretAccessKey,
-  };
-}
-
-function bindingFromInput(deps: Deps, body: Record<string, unknown>, prefix: string, existingSecret?: string): ObjectBinding {
+async function bindingFromInput(
+  deps: Deps,
+  body: Record<string, unknown>,
+  prefix: string,
+  tenantId: string,
+  existingSecret?: string,
+): Promise<ObjectBinding> {
   const mode = body.mode === "hosted" ? "hosted" : "linked";
-  if (mode === "hosted") return hostedBinding(deps, prefix);
+  if (mode === "hosted") return hostedBindingForTenant(deps, tenantId, prefix);
   const endpoint = String(body.endpoint ?? "").trim();
   const bucket = String(body.bucket ?? "").trim();
   const accessKey = String(body.accessKey ?? body.accessKeyId ?? "").trim();
@@ -352,7 +345,7 @@ export async function testUnsavedDrawer(deps: Deps, actor: MemberActor, projectI
   if (body.backendKind === "sftp") throw new HttpError(400, "invalid", "SFTP appears when that adapter exists");
   if (body.backendKind === "connector") throw new HttpError(400, "invalid", "A local connector is not a folder the server can read");
   const prefix = body.mode === "hosted" ? "drawers/" : normalizePrefix(String(body.prefix ?? ""));
-  const binding = bindingFromInput(deps, body, prefix);
+  const binding = await bindingFromInput(deps, body, prefix, actor.tenantId);
   return probe(deps.adapters.forBinding(binding), binding.prefix);
 }
 
@@ -365,7 +358,7 @@ export async function createDrawer(deps: Deps, actor: MemberActor, projectId: st
   const mode = body.mode === "hosted" ? "hosted" : "linked";
   const id = crypto.randomUUID();
   const prefix = mode === "hosted" ? `drawers/${id}/` : normalizePrefix(String(body.prefix ?? ""));
-  const binding = bindingFromInput(deps, { ...body, mode }, prefix);
+  const binding = await bindingFromInput(deps, { ...body, mode }, prefix, actor.tenantId);
   const orderRows = await deps.db.query<Row>(`SELECT COALESCE(MAX(sort_order), 0) AS max FROM drawers WHERE project_id = $1`, [projectId]);
   const sortOrder = (asNumber(orderRows[0]?.max) ?? 0) + 1;
   const { encryptString } = await import("../crypto.js");
@@ -441,7 +434,7 @@ export async function updateDrawer(deps: Deps, actor: MemberActor, drawerId: str
       throw new HttpError(409, "confirm_prefix", "Changing the prefix drops the cached listing");
     }
     const existingSecret = secretCipher ? (await import("../crypto.js")).decryptString(deps.config.encryptionKey, secretCipher) : "";
-    const resolved = bindingFromInput(
+    const resolved = await bindingFromInput(
       deps,
       {
         mode: "linked",
@@ -454,6 +447,7 @@ export async function updateDrawer(deps: Deps, actor: MemberActor, drawerId: str
         secretKey: body.secretKey ?? existingSecret,
       },
       nextPrefix,
+      actor.tenantId,
     );
     prefix = resolved.prefix;
     endpoint = resolved.endpoint;

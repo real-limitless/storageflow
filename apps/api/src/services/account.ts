@@ -91,6 +91,7 @@ export async function getMe(deps: Deps, user: Row, tenantId: string | null): Pro
     : [];
   const settingsRow = active ? await deps.db.query<Row>(`SELECT * FROM transfer_settings WHERE tenant_id = $1`, [active.tenantId]) : [];
   const canSetPlan = deps.config.allowPlanFlag || deps.config.adminEmails.includes(String(user.email).toLowerCase());
+  const { isPlaneOperator } = await import("./plane.js");
   return {
     user: {
       id: String(user.id),
@@ -106,6 +107,7 @@ export async function getMe(deps: Deps, user: Row, tenantId: string | null): Pro
     hostedQuotaBytes: deps.config.hostedQuotaBytes,
     linkedUsageBytes: active ? await usage(deps, active.tenantId, "linked") : 0,
     canSetPlan,
+    planeOperator: isPlaneOperator(deps, String(user.email)),
     transferSettings: settingsRow[0] && active?.role === "owner" ? mapSettings(settingsRow[0]) : null,
   };
 }

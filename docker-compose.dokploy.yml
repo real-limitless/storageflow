@@ -69,14 +69,16 @@ services:
     depends_on:
       <<: *depends-config
 
-  s3-acme:
+  gateways:
     build: .
-    command: ["cache", "gateway-acme", "acme"]
+    entrypoint: ["python3", "/opt/storageflow/gateways-supervisor.py"]
     restart: unless-stopped
     environment:
-      SOPS_AGE_KEY: ${SOPS_AGE_KEY:-}
+      HOSTED_TENANT: ${HOSTED_TENANT:-acme}
       VFS_CACHE_MAX_SIZE: ${VFS_CACHE_MAX_SIZE:-20G}
       VFS_WRITE_BACK: ${VFS_WRITE_BACK:-5s}
+      PLANE_CONTROL_TOKEN: ${PLANE_CONTROL_TOKEN:-}
+      SOPS_AGE_KEY: ${SOPS_AGE_KEY:-}
     tmpfs:
       - /run/secrets:mode=1777,size=16m
     volumes:
@@ -86,6 +88,7 @@ services:
       - vfs-cache:/cache
     expose:
       - "8080"
+      - "8090"
     healthcheck: *s3-health
     depends_on:
       <<: *depends-config
@@ -104,7 +107,7 @@ services:
     depends_on:
       - s3-cache
       - s3-through
-      - s3-acme
+      - gateways
 
   media-mount:
     profiles: ["fuse"]
@@ -134,7 +137,7 @@ services:
       - media-data:/mnt/media
     depends_on:
       <<: *depends-config
-      s3-acme:
+      gateways:
         condition: service_started
 
   postgres:
@@ -161,9 +164,14 @@ services:
     restart: unless-stopped
     environment:
       DATABASE_URL: postgres://storageflow:${POSTGRES_PASSWORD:?required}@postgres:5432/storageflow
-      HOSTED_S3_ENDPOINT: http://s3-acme:8080
+      HOSTED_S3_ENDPOINT: http://gateways:8080
       HOSTED_S3_BUCKET: ${HOSTED_S3_BUCKET:-acme-plain}
       HOSTED_TENANT: ${HOSTED_TENANT:-acme}
+      GATEWAYS_HOST: gateways
+      PLANE_MODE: live
+      SFTPGO_URL: http://sftpgo:8080
+      SFTPGO_ADMIN_USERNAME: ${SFTPGO_ADMIN_USERNAME:-admin}
+      SFTPGO_ADMIN_PASSWORD: ${SFTPGO_ADMIN_PASSWORD:?required}
       SECRETS_DIR: /config
       PORT: "8787"
       APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?required}
@@ -190,8 +198,43 @@ services:
       <<: *depends-config
       postgres:
         condition: service_healthy
-      s3-acme:
+      gateways:
         condition: service_healthy
+
+  plane-reconciler:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    command: ["node", "--import", "tsx", "apps/api/src/plane-reconciler.ts"]
+    environment:
+      DATABASE_URL: postgres://storageflow:${POSTGRES_PASSWORD:?required}@postgres:5432/storageflow
+      APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?required}
+      PLANE_MODE: live
+      GATEWAYS_HOST: gateways
+      GATEWAYS_CONTROL_URL: http://gateways:8090
+      PLANE_CONTROL_TOKEN: ${PLANE_CONTROL_TOKEN:-}
+      SFTPGO_URL: http://sftpgo:8080
+      SFTPGO_ADMIN_USERNAME: ${SFTPGO_ADMIN_USERNAME:-admin}
+      SFTPGO_ADMIN_PASSWORD: ${SFTPGO_ADMIN_PASSWORD:?required}
+      SECRETS_DIR: /config
+      STORAGEFLOW_BACKEND_DIR: /data
+      HOSTED_TENANT: ${HOSTED_TENANT:-acme}
+      SOPS_AGE_KEY: ${SOPS_AGE_KEY:-}
+    volumes:
+      - *config-volume-rw
+      - *encrypted-volume
+      - backend-data:/data
+    depends_on:
+      <<: *depends-config
+      postgres:
+        condition: service_healthy
+      api:
+        condition: service_started
+      gateways:
+        condition: service_started
+      sftpgo:
+        condition: service_started
 
   web:
     build:

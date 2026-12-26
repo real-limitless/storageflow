@@ -57,6 +57,18 @@ import {
   updateProfile,
 } from "./services/account.js";
 import { createTeamUser, deleteTeamUser, disableTeamUser, issueApiKey, listAudit, listTeamUsers, readRetention, updateRetention } from "./services/admin.js";
+import {
+  createPlaneBucket,
+  createPlaneMount,
+  createPlaneSftpUser,
+  createPlaneTenant,
+  listPlaneBuckets,
+  listPlaneMounts,
+  listPlaneSftpUsers,
+  listPlaneTenants,
+  readPlaneStatus,
+  waitForPlaneReady,
+} from "./services/plane.js";
 import { beginMfaEnrollment, confirmMfaEnrollment, verifyMfaChallenge } from "./services/mfa.js";
 import { listFileVersions, openFileVersion, restoreFileVersion } from "./services/versions.js";
 import { answerQuestion, semanticSearch } from "./services/semantic.js";
@@ -81,6 +93,10 @@ import {
   mfaSchema,
   moveSchema,
   patchNodeSchema,
+  planeBucketSchema,
+  planeMountSchema,
+  planeSftpSchema,
+  planeTenantSchema,
   planSchema,
   portalSessionSchema,
   preferencesSchema,
@@ -535,6 +551,63 @@ export function createApp(deps: Deps) {
     const saved = await updateRetention(deps, actor, asBody(await readJson(c, retentionSchema)));
     audit(c, { category: "config", action: "retention.update", outcome: "success", actor: `user:${actor.userId}` });
     return c.json(saved);
+  });
+
+  app.get("/admin/plane/status", async (c) => {
+    const actor = await member(c);
+    return c.json(await readPlaneStatus(deps, actor.email, actor.scopes));
+  });
+
+  app.get("/admin/plane/tenants", async (c) => {
+    const actor = await member(c);
+    return c.json(await listPlaneTenants(deps, actor.email, actor.scopes));
+  });
+
+  app.post("/admin/plane/tenants", async (c) => {
+    const actor = await member(c);
+    const created = await createPlaneTenant(deps, actor, asBody(await readJson(c, planeTenantSchema)));
+    await waitForPlaneReady(deps, "plane_tenants", "tenant_id", created.tenantId);
+    audit(c, { category: "admin", action: "plane.tenant.create", outcome: "success", actor: `user:${actor.userId}` });
+    return c.json(created, 201);
+  });
+
+  app.get("/admin/plane/tenants/:id/buckets", async (c) => {
+    const actor = await member(c);
+    return c.json(await listPlaneBuckets(deps, actor.email, c.req.param("id"), actor.scopes));
+  });
+
+  app.post("/admin/plane/tenants/:id/buckets", async (c) => {
+    const actor = await member(c);
+    const created = await createPlaneBucket(deps, actor, c.req.param("id"), asBody(await readJson(c, planeBucketSchema)));
+    await waitForPlaneReady(deps, "plane_buckets", "id", created.id);
+    audit(c, { category: "admin", action: "plane.bucket.create", outcome: "success", actor: `user:${actor.userId}` });
+    return c.json(created, 201);
+  });
+
+  app.get("/admin/plane/tenants/:id/sftp-users", async (c) => {
+    const actor = await member(c);
+    return c.json(await listPlaneSftpUsers(deps, actor.email, c.req.param("id"), actor.scopes));
+  });
+
+  app.post("/admin/plane/tenants/:id/sftp-users", async (c) => {
+    const actor = await member(c);
+    const created = await createPlaneSftpUser(deps, actor, c.req.param("id"), asBody(await readJson(c, planeSftpSchema)));
+    await waitForPlaneReady(deps, "plane_sftp_users", "id", created.id);
+    audit(c, { category: "admin", action: "plane.sftp.create", outcome: "success", actor: `user:${actor.userId}` });
+    return c.json(created, 201);
+  });
+
+  app.get("/admin/plane/mounts", async (c) => {
+    const actor = await member(c);
+    return c.json(await listPlaneMounts(deps, actor.email, actor.scopes));
+  });
+
+  app.post("/admin/plane/mounts", async (c) => {
+    const actor = await member(c);
+    const created = await createPlaneMount(deps, actor, asBody(await readJson(c, planeMountSchema)));
+    await waitForPlaneReady(deps, "plane_mounts", "id", created.id);
+    audit(c, { category: "admin", action: "plane.mount.create", outcome: "success", actor: `user:${actor.userId}` });
+    return c.json(created, 201);
   });
 
   app.get("/audit", async (c) => c.json(await listAudit(deps, await member(c))));

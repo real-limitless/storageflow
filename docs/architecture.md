@@ -6,8 +6,8 @@ No distributed object cluster on the data path. Objects on disk are normal files
 S3 client     → rclone serve s3
                  ├ s3-through   vfs-cache-mode off   (admin)
                  ├ s3-cache     vfs-cache-mode full  (admin)
-                 └ s3-acme      one process, tenant acme
-SFTP client   → SFTPGo → http://s3-<tenant>:8080
+                 └ gateways     one process per tenant
+SFTP client   → SFTPGo → tenant gateway
 FUSE          → media-mount profile → acme-plain
 backend       → local volume ./data/backend
                  Dokploy stores that tree on named volume backend-data
@@ -18,11 +18,11 @@ backend       → local volume ./data/backend
 
 `rclone serve s3 --auth-proxy` has no VFS. This stack runs one `serve s3` process per tenant. Each process has its own combine remote and `--auth-key`.
 
-Admin processes use the `gateway` remote and the `admin` key. `s3-acme` uses `gateway-acme` and the `acme` key.
+Admin processes use the `gateway` remote and the `admin` key. Each tenant process uses `gateway-<slug>` and that tenant key.
 
 ## Cabinet
 
-The operator console, guest portal, and public transfer service sit on this plane. Postgres holds tenants, projects, drawers, grants, and the listing cache. Bytes stay on the drawer backend. Hosted drawers for tenant `acme` use `s3-acme` and the `acme-plain` bucket. The API streams a linked or hosted object to a guest or a transfer ticket so the backend credential is not handed out. One `serve s3` process per tenant stays the isolation rule.
+The operator console, guest portal, and public transfer service sit on this plane. Postgres holds tenants, projects, drawers, grants, and the listing cache. Bytes stay on the drawer backend. Hosted drawers use the active team's gateway and default bucket. A plane operator creates tenants, buckets, SFTP users, and mounts from the cabinet Admin page. Those routes stay on the cabinet API. The API streams a linked or hosted object to a guest or a transfer ticket so the backend credential is not handed out. One `serve s3` process per tenant stays the isolation rule.
 
 Team, cabinet, drawer, folder, and file routes are in [cabinet-rest.md](cabinet-rest.md). Port 8794 is admin S3. Port 5179 is SFTPGo.
 
@@ -32,7 +32,7 @@ The tenant is the team. `memberships.role` is `owner` or `member`. There is no s
 
 ## Modes
 
-Write-through (`s3-through`) waits for the backend. Write-back (`s3-cache`, `s3-acme`) lands in a local VFS cache, then flushes.
+Write-through (`s3-through`) waits for the backend. Write-back (`s3-cache` and each tenant gateway) lands in a local VFS cache, then flushes.
 
 The example backend is local files so `docker compose up` does not need a remote host. An SFTP backend is a config change. See [add-tenant.md](add-tenant.md).
 

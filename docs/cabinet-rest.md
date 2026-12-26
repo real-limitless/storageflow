@@ -16,6 +16,20 @@ A service account sends `Authorization: Bearer sfk_…`. Scopes are the grant ve
 
 The tenant is the team. `POST /tenants` with `{ name, slug? }` creates it, inserts an `owner` membership, and points the session at that team. `GET /me` reads the user, memberships, and active team. There is no rename or delete route.
 
+## Plane
+
+These routes stay on the cabinet API. They are not a separate control API. A plane operator is the seed email or an address in `ADMIN_EMAILS`. A team owner who is not a plane operator cannot call them.
+
+`GET /admin/plane/status` counts plane tenants, buckets, SFTP users, and mounts.
+
+`GET /admin/plane/tenants` lists plane tenants. `POST /admin/plane/tenants` with `{ name, slug? }` creates the team, keys, default bucket, and gateway. The secret is returned once.
+
+`GET /admin/plane/tenants/:id/buckets` lists buckets. `POST` with `{ name }` creates one.
+
+`GET /admin/plane/tenants/:id/sftp-users` lists SFTP users. `POST` with `{ username, bucket?, password? }` creates one. The password is returned once.
+
+`GET /admin/plane/mounts` lists mounts. `POST` with `{ tenantId, bucket, name? }` records a FUSE mount. If the host has no `/dev/fuse`, the mount is stored as unavailable.
+
 ## Cabinet
 
 `GET /projects` lists cabinets in the active team. `POST /projects` creates one (`name`, `kind`). `PATCH /projects/:id` updates it. `DELETE /projects/:id` deletes it.

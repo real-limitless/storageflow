@@ -34,17 +34,18 @@ S3 clients need path-style. Example backend is a local volume at `./data/backend
 | --- | --- |
 | `s3-through` | Admin gateway, write-through. Not published. |
 | `s3-cache` | Admin gateway, write-back cache. Port 8794. |
-| `s3-acme` | One process for tenant `acme`. Port 8795. |
+| `gateways` | One `rclone serve s3` process per tenant. `acme` is port 8795. |
+| `plane-reconciler` | Writes tenant config and applies plane creates. |
 | `sftpgo` | SFTP door and admin UI. |
 | `media-mount` | Optional FUSE profile. |
 
 Isolation is one `rclone serve s3` process per tenant. Do not switch this stack to `serve s3 --auth-proxy`. That mode has no VFS.
 
-SFTPGo does not import tenants by itself. In the UI, add an S3 user aimed at `http://s3-acme:8080` with the `acme` key from `secrets/tenants.json`. Force path style.
+A plane operator creates tenants, buckets, SFTP users, and mounts from Admin in the cabinet. The file path in [docs/add-tenant.md](docs/add-tenant.md) stays as recovery.
 
 ## Cabinet
 
-StorageFlow is the product name. The cabinet is Tenant → Project → Drawer → Folder → File. A project is Work, Personal, School, Sports, or a custom name. A drawer is one storage root. Hosted drawers keep bytes on that tenant’s `rclone serve s3` volume (`s3-acme`, bucket `acme-plain`). Linked drawers point at another S3-compatible endpoint. The browser does not become a drawer.
+StorageFlow is the product name. The cabinet is Tenant → Project → Drawer → Folder → File. A project is Work, Personal, School, Sports, or a custom name. A drawer is one storage root. Hosted drawers keep bytes on that tenant’s `rclone serve s3` process (`gateways`, bucket `<slug>-plain`). Linked drawers point at another S3-compatible endpoint. The browser does not become a drawer.
 
 Sign in with `SEED_EMAIL` and `SEED_PASSWORD` from `.env` after `./scripts/init-secrets.sh`. The operator console is `/app`. A guest portal is `/portal/:slug`. A published file is `/d/:publicId`. Free tickets wait and are rate limited on the server. A paid transfer plan skips the wait. The marketplace is not part of this build.
 
@@ -55,7 +56,7 @@ DATABASE_URL=pglite:./data/pglite STORAGE_ADAPTER=memory npm run dev:api
 npm run dev:web
 ```
 
-`STORAGE_ADAPTER=memory` is for tests and UI development. Compose leaves the adapter on S3 and points hosted drawers at `http://s3-acme:8080`.
+`STORAGE_ADAPTER=memory` is for tests and UI development. Compose leaves the adapter on S3 and points hosted drawers at the active team's gateway.
 
 ## Optional
 
@@ -73,7 +74,7 @@ Set the Dokploy compose path to `docker-compose.dokploy.yml` and deploy that fil
 docker compose -f docker-compose.dokploy.yml up -d --build
 ```
 
-Workstation `docker compose up` keeps using `docker-compose.yml`, which publishes the cabinet, API, SFTP, and S3 ports on the host. The Dokploy file publishes no host ports. `postgres` and `sftpgo` have no `ports` and stay on the Compose network. `api`, `web`, `s3-through`, `s3-cache`, and `s3-acme` publish nothing on `0.0.0.0`. `web` is the only service on the external network `dokploy-network`. This file adds no Traefik labels for `api` or the S3 services. Nginx in `web` listens on container port 80 and proxies `/api/` to `http://api:8787`. Point the domain at service `web`, port 80, and set `PUBLIC_ORIGIN` to that origin (for example `https://example.com`).
+Workstation `docker compose up` keeps using `docker-compose.yml`, which publishes the cabinet, API, SFTP, and S3 ports on the host. The Dokploy file publishes no host ports. `postgres` and `sftpgo` have no `ports` and stay on the Compose network. `api`, `web`, `s3-through`, `s3-cache`, `gateways`, and `plane-reconciler` publish nothing on `0.0.0.0`. `web` is the only service on the external network `dokploy-network`. This file adds no Traefik labels for `api` or the S3 services. Nginx in `web` listens on container port 80 and proxies `/api/` to `http://api:8787`. Point the domain at service `web`, port 80, and set `PUBLIC_ORIGIN` to that origin (for example `https://example.com`).
 
 SFTP port 2022 is not exposed. A later change can bind that port to a tailnet address only, so it never listens on `0.0.0.0`.
 
@@ -94,11 +95,11 @@ Gateway services mount that directory read-only. `config-bootstrap` mounts it re
 - `tenants.json`
 - `rclone.json`
 
-Container path stays `/config` for `config-bootstrap`, `s3-through`, `s3-cache`, `s3-acme`, `media-mount`, and `api`. New `tenants.json` keys are generated in the volume. The logs do not print them. If both files are already present, bootstrap leaves them unchanged, including files placed by hand. It does not regenerate keys and it does not write `.env`.
+Container path stays `/config` for `config-bootstrap`, `s3-through`, `s3-cache`, `gateways`, `media-mount`, `api`, and `plane-reconciler`. Bootstrap writes the first files. After that the reconciler owns later writes. The logs do not print keys. If both files are already present, bootstrap leaves them unchanged, including files placed by hand. It does not regenerate keys and it does not write `.env`.
 
-If the directory is missing, or it is empty and not writable (a read-only mount or a read-only filesystem), `config-bootstrap` exits with an error naming the missing files and the two ways to fix it. The gateways depend on that service completing successfully, so they stay stopped instead of exiting and restarting. The API waits on a healthy `s3-acme`, so it stays stopped too until the config path is fixed.
+If the directory is missing, or it is empty and not writable (a read-only mount or a read-only filesystem), `config-bootstrap` exits with an error naming the missing files and the two ways to fix it. The gateways depend on that service completing successfully, so they stay stopped instead of exiting and restarting. The API waits on a healthy `gateways` service, so it stays stopped too until the config path is fixed.
 
-`s3-through`, `s3-cache`, `s3-acme`, and `api` will not start without one of these:
+`s3-through`, `s3-cache`, `gateways`, and `api` will not start without one of these:
 
 1. `tenants.json` and `rclone.json` in the config directory (created by bootstrap, or mounted by you).
 2. Encrypted config. Set `SOPS_AGE_KEY` and `STORAGEFLOW_ENCRYPTED_DIR` to a directory that contains `tenants.json.sops` and `rclone.json.sops`. Those files mount at `/encrypted`. When the key and both files are present, bootstrap does not write plaintext files. If only one encrypted file is mounted, or the files are mounted without `SOPS_AGE_KEY`, bootstrap refuses to start and does not invent plaintext keys.

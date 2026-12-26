@@ -317,9 +317,9 @@ export function AppShell({
               </DropdownMenuContent>
             </DropdownMenu>
             <p className="pane-label px-2 pb-1 pt-4">Workspace</p>
-            {me.data?.activeTenant?.role === "owner" && (
+            {(me.data?.activeTenant?.role === "owner" || me.data?.planeOperator) && (
               <RailLink to="/app/admin" active={pathname === "/app/admin"} icon={<Users className="h-4 w-4" />}>
-                Accounts
+                Admin
               </RailLink>
             )}
             {project ? (
@@ -372,8 +372,8 @@ export function AppShell({
               </DropdownMenuTrigger>
               <DropdownMenuContent>
                 <DropdownMenuItem onSelect={() => navigate({ to: "/app/account" })}>Account</DropdownMenuItem>
-                {me.data?.activeTenant?.role === "owner" && (
-                  <DropdownMenuItem onSelect={() => navigate({ to: "/app/admin" })}>Accounts</DropdownMenuItem>
+                {(me.data?.activeTenant?.role === "owner" || me.data?.planeOperator) && (
+                  <DropdownMenuItem onSelect={() => navigate({ to: "/app/admin" })}>Admin</DropdownMenuItem>
                 )}
                 <DropdownMenuItem onSelect={() => navigate({ to: "/app/security" })}>Security</DropdownMenuItem>
                 {project && <DropdownMenuItem onSelect={() => navigate({ to: "/app/p/$projectId/settings", params: { projectId: project.id } })}>Cabinet settings</DropdownMenuItem>}

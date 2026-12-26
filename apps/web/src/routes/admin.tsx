@@ -1,4 +1,4 @@
-import { GRANT_VERBS, type GrantVerb, type IssuedApiKey, type Me, type MemberRole, type TeamUser } from "@storageflow/domain";
+import { GRANT_VERBS, type GrantVerb, type IssuedApiKey, type IssuedPlaneSftpUser, type IssuedPlaneTenant, type Me, type MemberRole, type PlaneBucket, type PlaneMount, type PlaneSftpUser, type PlaneTenant, type TeamUser } from "@storageflow/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { ApiError, api } from "@/lib/api";
@@ -209,6 +209,7 @@ export function AdminPage() {
   const queryClient = useQueryClient();
   const me = useQuery({ queryKey: ["me"], queryFn: () => api<Me>("/me") });
   const owner = me.data?.activeTenant?.role === "owner";
+  const operator = Boolean(me.data?.planeOperator);
   const accounts = useQuery({
     queryKey: ["admin-users"],
     queryFn: () => api<TeamUser[]>("/admin/users"),
@@ -273,11 +274,12 @@ export function AdminPage() {
     <AppShell>
       <main className="mx-auto w-full max-w-5xl space-y-4 overflow-auto p-6">
         <div>
-          <h1 className="text-lg font-semibold">Accounts</h1>
+          <h1 className="text-lg font-semibold">Admin</h1>
           <p className="text-sm text-[var(--ink-soft)]">Create people and service accounts for this team. A key is shown once.</p>
         </div>
         {!me.data && <p className="text-sm">Loading…</p>}
-        {me.data && !owner && <FormAlert>Only an owner can manage accounts.</FormAlert>}
+        {me.data && !owner && !operator && <FormAlert>Only an owner can manage accounts.</FormAlert>}
+        {operator && <PlaneConsole />}
         {owner && (
           <>
             {notice && (
@@ -354,5 +356,184 @@ export function AdminPage() {
         </AlertDialogContent>
       </AlertDialog>
     </AppShell>
+  );
+}
+
+function PlaneConsole() {
+  const queryClient = useQueryClient();
+  const tenants = useQuery({ queryKey: ["plane-tenants"], queryFn: () => api<PlaneTenant[]>("/admin/plane/tenants") });
+  const mounts = useQuery({ queryKey: ["plane-mounts"], queryFn: () => api<PlaneMount[]>("/admin/plane/mounts") });
+  const [selected, setSelected] = useState("");
+  const tenantId = selected || tenants.data?.[0]?.tenantId || "";
+  const buckets = useQuery({
+    queryKey: ["plane-buckets", tenantId],
+    queryFn: () => api<PlaneBucket[]>(`/admin/plane/tenants/${tenantId}/buckets`),
+    enabled: Boolean(tenantId),
+  });
+  const sftp = useQuery({
+    queryKey: ["plane-sftp", tenantId],
+    queryFn: () => api<PlaneSftpUser[]>(`/admin/plane/tenants/${tenantId}/sftp-users`),
+    enabled: Boolean(tenantId),
+  });
+  const [issued, setIssued] = useState<{ name: string; token: string } | null>(null);
+  const [error, setError] = useState("");
+
+  async function refresh() {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["plane-tenants"] }),
+      queryClient.invalidateQueries({ queryKey: ["plane-buckets"] }),
+      queryClient.invalidateQueries({ queryKey: ["plane-sftp"] }),
+      queryClient.invalidateQueries({ queryKey: ["plane-mounts"] }),
+    ]);
+  }
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h2 className="text-base font-semibold">Plane</h2>
+        <p className="text-sm text-[var(--ink-soft)]">Create tenants, buckets, SFTP users, and mounts. Secrets are shown once.</p>
+      </div>
+      {error && <FormAlert>{error}</FormAlert>}
+      {issued && <KeySlip name={issued.name} token={issued.token} onDismiss={() => setIssued(null)} />}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card className="space-y-3 border-[var(--line)] p-4 shadow-sm">
+          <h3 className="font-medium">Tenant</h3>
+          <form
+            className="grid gap-2"
+            aria-label="Create tenant"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const data = new FormData(event.currentTarget);
+              setError("");
+              void api<IssuedPlaneTenant>("/admin/plane/tenants", {
+                method: "POST",
+                body: JSON.stringify({ name: String(data.get("name") ?? ""), slug: String(data.get("slug") ?? "") || undefined }),
+              })
+                .then(async (created) => {
+                  setIssued({ name: created.slug, token: `${created.accessKey} / ${created.secretKey}` });
+                  setSelected(created.tenantId);
+                  event.currentTarget.reset();
+                  await refresh();
+                })
+                .catch((cause) => setError(failureMessage(cause, "Could not create the tenant")));
+            }}
+          >
+            <Label htmlFor="tenant-name">Name</Label>
+            <Input id="tenant-name" name="name" required />
+            <Label htmlFor="tenant-slug">Slug</Label>
+            <Input id="tenant-slug" name="slug" />
+            <Button type="submit" size="sm" className="justify-self-start">Create tenant</Button>
+          </form>
+          <ul className="divide-y divide-[var(--line)] text-sm">
+            {tenants.data?.map((tenant) => (
+              <li key={tenant.tenantId}>
+                <button type="button" className="w-full py-2 text-left" onClick={() => setSelected(tenant.tenantId)}>
+                  {tenant.name} · {tenant.slug} · {tenant.status}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Card>
+        <Card className="space-y-3 border-[var(--line)] p-4 shadow-sm">
+          <h3 className="font-medium">Bucket</h3>
+          <form
+            className="grid gap-2"
+            aria-label="Create bucket"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const data = new FormData(event.currentTarget);
+              setError("");
+              void api<PlaneBucket>(`/admin/plane/tenants/${tenantId}/buckets`, {
+                method: "POST",
+                body: JSON.stringify({ name: String(data.get("name") ?? "") }),
+              })
+                .then(async () => {
+                  event.currentTarget.reset();
+                  await refresh();
+                })
+                .catch((cause) => setError(failureMessage(cause, "Could not create the bucket")));
+            }}
+          >
+            <Label htmlFor="bucket-name">Name</Label>
+            <Input id="bucket-name" name="name" required />
+            <Button type="submit" size="sm" className="justify-self-start" disabled={!tenantId}>Create bucket</Button>
+          </form>
+          <ul className="text-sm">
+            {buckets.data?.map((bucket) => (
+              <li key={bucket.id}>{bucket.name} · {bucket.status}</li>
+            ))}
+          </ul>
+        </Card>
+        <Card className="space-y-3 border-[var(--line)] p-4 shadow-sm">
+          <h3 className="font-medium">SFTP</h3>
+          <form
+            className="grid gap-2"
+            aria-label="Create SFTP user"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const data = new FormData(event.currentTarget);
+              setError("");
+              void api<IssuedPlaneSftpUser>(`/admin/plane/tenants/${tenantId}/sftp-users`, {
+                method: "POST",
+                body: JSON.stringify({ username: String(data.get("username") ?? ""), bucket: String(data.get("bucket") ?? "") || undefined }),
+              })
+                .then(async (created) => {
+                  setIssued({ name: created.username, token: created.password });
+                  event.currentTarget.reset();
+                  await refresh();
+                })
+                .catch((cause) => setError(failureMessage(cause, "Could not create the SFTP user")));
+            }}
+          >
+            <Label htmlFor="sftp-username">Username</Label>
+            <Input id="sftp-username" name="username" required />
+            <Label htmlFor="sftp-bucket">Bucket</Label>
+            <Input id="sftp-bucket" name="bucket" />
+            <Button type="submit" size="sm" className="justify-self-start" disabled={!tenantId}>Create SFTP user</Button>
+          </form>
+          <ul className="text-sm">
+            {sftp.data?.map((user) => (
+              <li key={user.id}>{user.username} · {user.bucket} · {user.status}</li>
+            ))}
+          </ul>
+        </Card>
+        <Card className="space-y-3 border-[var(--line)] p-4 shadow-sm">
+          <h3 className="font-medium">Mount</h3>
+          <form
+            className="grid gap-2"
+            aria-label="Create mount"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const data = new FormData(event.currentTarget);
+              setError("");
+              void api<PlaneMount>("/admin/plane/mounts", {
+                method: "POST",
+                body: JSON.stringify({
+                  tenantId,
+                  bucket: String(data.get("bucket") ?? ""),
+                  name: String(data.get("name") ?? "") || undefined,
+                }),
+              })
+                .then(async () => {
+                  event.currentTarget.reset();
+                  await refresh();
+                })
+                .catch((cause) => setError(failureMessage(cause, "Could not create the mount")));
+            }}
+          >
+            <Label htmlFor="mount-bucket">Bucket</Label>
+            <Input id="mount-bucket" name="bucket" required />
+            <Label htmlFor="mount-name">Name</Label>
+            <Input id="mount-name" name="name" />
+            <Button type="submit" size="sm" className="justify-self-start" disabled={!tenantId}>Create mount</Button>
+          </form>
+          <ul className="text-sm">
+            {mounts.data?.map((mount) => (
+              <li key={mount.id}>{mount.name} · {mount.bucket} · {mount.status}{mount.lastError ? ` · ${mount.lastError}` : ""}</li>
+            ))}
+          </ul>
+        </Card>
+      </div>
+    </div>
   );
 }

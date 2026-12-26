@@ -67,9 +67,10 @@ test("dokploy compose publishes no host ports and requires secrets", () => {
   assert.doesNotMatch(text, /traefik\./i);
 
   const blocks = serviceBlocks(text);
-  for (const name of ["config-bootstrap", "s3-through", "s3-cache", "s3-acme", "sftpgo", "media-mount", "postgres", "api", "web"]) {
+  for (const name of ["config-bootstrap", "s3-through", "s3-cache", "gateways", "plane-reconciler", "sftpgo", "media-mount", "postgres", "api", "web"]) {
     assert.ok(blocks.has(name), name);
   }
+  assert.equal(blocks.has("s3-acme"), false);
   const bootstrap = blocks.get("config-bootstrap") ?? "";
   assert.match(bootstrap, /\/opt\/storageflow\/bootstrap-hosted-config\.sh/);
   assert.match(bootstrap, /restart:\s*"no"/);
@@ -79,11 +80,14 @@ test("dokploy compose publishes no host ports and requires secrets", () => {
   assert.match(text, /\$\{STORAGEFLOW_SECRETS_DIR:-secrets-data\}:\/config(?!:ro)/);
   assert.match(text, /\$\{STORAGEFLOW_ENCRYPTED_DIR:-encrypted-data\}:\/encrypted:ro/);
   assert.match(text, /condition: service_completed_successfully/);
-  for (const name of ["s3-through", "s3-cache", "s3-acme", "media-mount", "api"]) {
+  for (const name of ["s3-through", "s3-cache", "gateways", "media-mount", "api"]) {
     const block = blocks.get(name) ?? "";
     assert.match(block, /\*config-volume(?!-rw)/, name);
     assert.match(block, /<<: \*depends-config/, name);
   }
+  const reconciler = blocks.get("plane-reconciler") ?? "";
+  assert.match(reconciler, /\*config-volume-rw/);
+  assert.match(reconciler, /plane-reconciler\.ts/);
   const web = blocks.get("web") ?? "";
   assert.match(web, /dokploy-network/);
   assert.match(web, /"80"/);
@@ -94,7 +98,7 @@ test("dokploy compose publishes no host ports and requires secrets", () => {
     assert.doesNotMatch(block, /dokploy-network/, name);
   }
   assert.doesNotMatch(blocks.get("sftpgo") ?? "", /2022/);
-  for (const name of ["api", "web", "s3-through", "s3-cache", "s3-acme"]) {
+  for (const name of ["api", "web", "s3-through", "s3-cache", "gateways", "plane-reconciler"]) {
     const block = blocks.get(name) ?? "";
     assert.doesNotMatch(block, /^\s*ports\s*:/m, name);
     assert.doesNotMatch(block, /0\.0\.0\.0/, name);
@@ -129,6 +133,9 @@ test("local compose is for development and binds published ports to loopback", (
   assert.match(text, /pgvector\/pgvector:0\.8\.7-pg16/);
   assert.match(text, /\.\/data\/backend:\/data/);
   assert.match(text, /\.\/secrets:\/config:ro/);
+  assert.match(text, /gateways:/);
+  assert.match(text, /plane-reconciler:/);
+  assert.doesNotMatch(text, /s3-acme:/);
   assert.doesNotMatch(text, /config-bootstrap/);
   assert.doesNotMatch(text, /bootstrap-hosted-config/);
 });

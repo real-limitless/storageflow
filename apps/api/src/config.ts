@@ -21,6 +21,13 @@ export interface AppConfig {
   exposeMagicLink: boolean;
   allowPlanFlag: boolean;
   adminEmails: string[];
+  planeMode: "live" | "memory";
+  secretsDir: string;
+  backendDir: string;
+  gatewaysHost: string;
+  sftpgoUrl: string;
+  sftpgoAdminUser: string;
+  sftpgoAdminPassword: string;
   uploadTransport: "presigned" | "proxy";
   adapterMode: "s3" | "memory";
   seedEmail: string;
@@ -55,7 +62,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     throw new Error("APP_ENCRYPTION_KEY must be 64 hex characters");
   }
   const tenantSlug = env.HOSTED_TENANT ?? "acme";
-  const fromFile = readTenants(env.SECRETS_DIR ?? path.resolve("secrets"), tenantSlug);
+  const secretsDir = env.SECRETS_DIR ?? path.resolve("secrets");
+  const fromFile = readTenants(secretsDir, tenantSlug);
   const accessKeyId = env.HOSTED_S3_ACCESS_KEY || fromFile.accessKey;
   const secretAccessKey = env.HOSTED_S3_SECRET_KEY || fromFile.secretKey;
   const uploadTransport = env.UPLOAD_TRANSPORT === "presigned" ? "presigned" : "proxy";
@@ -81,6 +89,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       .split(",")
       .map((email) => email.trim().toLowerCase())
       .filter(Boolean),
+    planeMode: env.PLANE_MODE === "live" ? "live" : env.STORAGE_ADAPTER === "memory" || env.PLANE_MODE === "memory" ? "memory" : "live",
+    secretsDir,
+    backendDir: env.STORAGEFLOW_BACKEND_DIR ?? "/data",
+    gatewaysHost: env.GATEWAYS_HOST ?? "gateways",
+    sftpgoUrl: env.SFTPGO_URL ?? "http://sftpgo:8080",
+    sftpgoAdminUser: env.SFTPGO_ADMIN_USERNAME ?? "admin",
+    sftpgoAdminPassword: env.SFTPGO_ADMIN_PASSWORD ?? "",
     uploadTransport,
     adapterMode: env.STORAGE_ADAPTER === "memory" ? "memory" : "s3",
     seedEmail: env.SEED_EMAIL ?? "",

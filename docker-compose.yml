@@ -43,14 +43,15 @@ services:
       - "${SF_PUBLISH_HOST:?required}:8794:8080"
     healthcheck: *s3-health
 
-  s3-acme:
+  gateways:
     build: .
-    command: ["cache", "gateway-acme", "acme"]
+    entrypoint: ["python3", "/opt/storageflow/gateways-supervisor.py"]
     restart: unless-stopped
     environment:
-      SOPS_AGE_KEY: ${SOPS_AGE_KEY:-}
+      HOSTED_TENANT: ${HOSTED_TENANT:-acme}
       VFS_CACHE_MAX_SIZE: ${VFS_CACHE_MAX_SIZE:-20G}
       VFS_WRITE_BACK: ${VFS_WRITE_BACK:-5s}
+      PLANE_CONTROL_TOKEN: ${PLANE_CONTROL_TOKEN:-}
     tmpfs:
       - /run/secrets:mode=1777,size=16m
     volumes:
@@ -59,7 +60,15 @@ services:
       - vfs-cache:/cache
     ports:
       - "${SF_PUBLISH_HOST:?required}:8795:8080"
-    healthcheck: *s3-health
+    expose:
+      - "8080"
+      - "8090"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import socket; socket.create_connection(('127.0.0.1',8080),2).close()"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
 
   sftpgo:
     image: drakkan/sftpgo:v2.7.6
@@ -76,7 +85,7 @@ services:
     depends_on:
       - s3-cache
       - s3-through
-      - s3-acme
+      - gateways
 
   media-mount:
     profiles: ["fuse"]
@@ -104,7 +113,7 @@ services:
       - vfs-cache:/cache
       - ${MEDIA_MOUNT:-./data/media}:/mnt/media:shared
     depends_on:
-      - s3-acme
+      - gateways
 
   postgres:
     image: pgvector/pgvector:0.8.7-pg16
@@ -135,9 +144,12 @@ services:
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
       STORAGEFLOW_ENV: ${STORAGEFLOW_ENV:-development}
       RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-1}
-      HOSTED_S3_ENDPOINT: http://s3-acme:8080
+      HOSTED_S3_ENDPOINT: http://gateways:8080
       HOSTED_S3_BUCKET: acme-plain
       HOSTED_TENANT: acme
+      GATEWAYS_HOST: gateways
+      PLANE_MODE: live
+      SFTPGO_URL: http://sftpgo:8080
       SECRETS_DIR: /config
       PORT: "8787"
     volumes:
@@ -147,8 +159,38 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      s3-acme:
+      gateways:
         condition: service_healthy
+
+  plane-reconciler:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    command: ["node", "--import", "tsx", "apps/api/src/plane-reconciler.ts"]
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgres://storageflow:${POSTGRES_PASSWORD:?required}@postgres:5432/storageflow
+      PLANE_MODE: live
+      GATEWAYS_HOST: gateways
+      GATEWAYS_CONTROL_URL: http://gateways:8090
+      SFTPGO_URL: http://sftpgo:8080
+      SECRETS_DIR: /config
+      STORAGEFLOW_BACKEND_DIR: /data
+      HOSTED_TENANT: acme
+    volumes:
+      - ./secrets:/config
+      - ./data/backend:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      api:
+        condition: service_started
+      gateways:
+        condition: service_started
+      sftpgo:
+        condition: service_started
 
   web:
     build:

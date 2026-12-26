@@ -221,6 +221,27 @@ export const abuseSchema = z.object({
   note: z.string().max(4000).optional(),
 });
 
+export const planeTenantSchema = z.object({
+  name: z.string().max(200),
+  slug: z.string().max(80).optional(),
+});
+
+export const planeBucketSchema = z.object({
+  name: z.string().max(80),
+});
+
+export const planeSftpSchema = z.object({
+  username: z.string().max(80),
+  bucket: z.string().max(80).optional(),
+  password: z.string().max(200).optional(),
+});
+
+export const planeMountSchema = z.object({
+  tenantId: z.string().max(80),
+  bucket: z.string().max(80),
+  name: z.string().max(80).optional(),
+});
+
 export const portalSessionSchema = z.object({
   token: z.string().max(500).optional(),
   password: z.string().max(1000).optional(),

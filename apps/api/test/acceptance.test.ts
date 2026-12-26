@@ -61,6 +61,13 @@ function config(): AppConfig {
     exposeMagicLink: true,
     allowPlanFlag: true,
     adminEmails: [],
+    planeMode: "memory",
+    secretsDir: "secrets",
+    backendDir: "/data",
+    gatewaysHost: "gateways",
+    sftpgoUrl: "http://sftpgo:8080",
+    sftpgoAdminUser: "admin",
+    sftpgoAdminPassword: "",
     uploadTransport: "proxy",
     adapterMode: "memory",
     seedEmail: "",
@@ -467,11 +474,12 @@ test("migration 002 upgrades a database that already has 001", async () => {
   const mfa = await db.query<{ mfa_enabled: boolean }>("SELECT mfa_enabled FROM users WHERE id = $1", [userId]);
   assert.equal(mfa[0]?.mfa_enabled, false);
   const applied = await db.query<{ id: string }>("SELECT id FROM schema_migrations ORDER BY id");
-  assert.deepEqual(applied.map((row) => row.id), ["001", "002", "003", "004"]);
+  assert.deepEqual(applied.map((row) => row.id), ["001", "002", "003", "004", "005"]);
   await db.query("SELECT node_id, content, embedding FROM embeddings");
+  await db.query("SELECT slug, status FROM plane_tenants");
   await migrate(db);
   const again = await db.query<{ id: string }>("SELECT id FROM schema_migrations ORDER BY id");
-  assert.deepEqual(again.map((row) => row.id), ["001", "002", "003", "004"]);
+  assert.deepEqual(again.map((row) => row.id), ["001", "002", "003", "004", "005"]);
   await db.close();
 
   const upgraded = await openDatabase("pglite:");
@@ -481,12 +489,12 @@ test("migration 002 upgrades a database that already has 001", async () => {
   await upgraded.query("INSERT INTO schema_migrations (id, applied_at) VALUES ('001', CURRENT_TIMESTAMP), ('002', CURRENT_TIMESTAMP)");
   await migrate(upgraded);
   const ids = await upgraded.query<{ id: string }>("SELECT id FROM schema_migrations ORDER BY id");
-  assert.deepEqual(ids.map((row) => row.id), ["001", "002", "003", "004"]);
+  assert.deepEqual(ids.map((row) => row.id), ["001", "002", "003", "004", "005"]);
   await upgraded.query("SELECT embedding FROM embeddings");
   await upgraded.query("SELECT mfa_enabled FROM users");
   await migrate(upgraded);
   const kept = await upgraded.query<{ id: string }>("SELECT id FROM schema_migrations ORDER BY id");
-  assert.deepEqual(kept.map((row) => row.id), ["001", "002", "003", "004"]);
+  assert.deepEqual(kept.map((row) => row.id), ["001", "002", "003", "004", "005"]);
   await upgraded.close();
 });
 
@@ -767,10 +775,10 @@ test("migration 003 adds MFA columns when 002 is already applied", async () => {
   await db.query("SELECT code_cipher, used_at FROM mfa_recovery_codes");
   await db.query("SELECT token_hash, expires_at FROM mfa_challenges");
   const applied = await db.query<{ id: string }>("SELECT id FROM schema_migrations ORDER BY id");
-  assert.deepEqual(applied.map((row) => row.id), ["001", "002", "003", "004"]);
+  assert.deepEqual(applied.map((row) => row.id), ["001", "002", "003", "004", "005"]);
   await migrate(db);
   const again = await db.query<{ id: string }>("SELECT id FROM schema_migrations ORDER BY id");
-  assert.deepEqual(again.map((row) => row.id), ["001", "002", "003", "004"]);
+  assert.deepEqual(again.map((row) => row.id), ["001", "002", "003", "004", "005"]);
   await db.close();
 });
 
@@ -927,7 +935,7 @@ test("semantic search indexes uploads, answers from them, and hides nodes outsid
   const applied = await db.query<{ id: string }>("SELECT id FROM schema_migrations ORDER BY id");
   assert.deepEqual(
     applied.map((row) => row.id),
-    ["001", "002", "003", "004"],
+    ["001", "002", "003", "004", "005"],
   );
   const jobs = new JobQueue();
   const deps: Deps = {
