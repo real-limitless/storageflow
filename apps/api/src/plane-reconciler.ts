@@ -185,6 +185,7 @@ async function loop(): Promise<void> {
   if (!config.databaseUrl) throw new Error("DATABASE_URL is not set");
   const db = await openDatabase(config.databaseUrl);
   await migrate(db);
+  logger.write(runtimeEvent(config, new Date(), "plane.reconcile", "success", "Reconciler started"));
   for (;;) {
     try {
       await importExisting(db);
